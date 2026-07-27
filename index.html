@@ -46,19 +46,18 @@
     }
     .btn-gps:active { background-color: #1d4ed8; }
     
-    /* Barre de recherche et suggestions */
     .search-box {
       position: relative;
       width: 100%;
     }
     input[type="text"] {
       width: 100%;
-      padding: 8px 12px;
+      padding: 10px 12px;
       border-radius: 6px;
       border: 1px solid #475569;
       background-color: #1e293b;
       color: white;
-      font-size: 0.9rem;
+      font-size: 0.95rem;
     }
     input[type="text"]:focus {
       outline: none;
@@ -72,24 +71,23 @@
       background-color: #1e293b;
       border: 1px solid #475569;
       border-radius: 0 0 6px 6px;
-      max-height: 180px;
+      max-height: 200px;
       overflow-y: auto;
-      z-index: 20;
+      z-index: 50;
       display: none;
       box-shadow: 0 4px 12px rgba(0,0,0,0.5);
     }
     .suggestion-item {
-      padding: 10px 12px;
+      padding: 12px;
       border-bottom: 1px solid #334155;
-      font-size: 0.85rem;
+      font-size: 0.9rem;
       cursor: pointer;
       color: #e2e8f0;
     }
-    .suggestion-item:hover {
+    .suggestion-item:hover, .suggestion-item:active {
       background-color: #334155;
     }
 
-    /* Conteneur de la carte */
     #map-container {
       flex: 1;
       position: relative;
@@ -109,7 +107,6 @@
       height: auto;
     }
 
-    /* Le point rouge */
     #gps-marker {
       position: absolute;
       width: 18px;
@@ -135,7 +132,6 @@
       100% { transform: scale(2.2); opacity: 0; }
     }
 
-    /* Pied de page */
     footer {
       background-color: #0f172a;
       padding: 8px 14px;
@@ -156,7 +152,7 @@
       <button class="btn-gps" onclick="getGPSLocation()">Ma Position GPS</button>
     </div>
     <div class="search-box">
-      <input type="text" id="searchInput" placeholder="Rechercher une ville, adresse..." oninput="searchAddress()">
+      <input type="text" id="searchInput" placeholder="Taper une commune ou adresse (ex: Créon)..." oninput="searchAddress()">
       <div id="suggestions" class="suggestions"></div>
     </div>
   </header>
@@ -174,10 +170,8 @@
   </footer>
 
   <script>
-    // Configuration Lambert 93
     proj4.defs("EPSG:2154", "+proj=lcc +lat_1=44 +lat_2=49 +lat_0=46.5 +lon_0=3 +x_0=700000 +y_0=6600000 +ellps=GRS80 +towgs84=0,0,0,0,0,0,0 +units=m +no_defs");
 
-    // Étalonnage de la carte (mètres Lambert 93)
     const X_MIN = 345000;
     const X_MAX = 485000;
     const Y_MIN = 6330000;
@@ -217,7 +211,6 @@
       document.getElementById("status").innerText = "Localisé";
     }
 
-    // 1. Géolocalisation GPS
     function getGPSLocation() {
       const status = document.getElementById("status");
       if (!navigator.geolocation) {
@@ -239,7 +232,6 @@
       );
     }
 
-    // 2. Recherche de ville / adresse
     function searchAddress() {
       clearTimeout(searchTimeout);
       const query = document.getElementById("searchInput").value.trim();
@@ -251,8 +243,9 @@
       }
 
       searchTimeout = setTimeout(() => {
-        // Filtrage prioritaire sur le département 33 (Gironde)
-        fetch(`https://api-adresse.data.gouv.fr/search/?q=${encodeURIComponent(query)}&citycode=33*&limit=5`)
+        // Recherche globale + ajout explicite du contexte Gironde pour fiabiliser la BAN
+        const searchQuery = encodeURIComponent(query + " 33");
+        fetch(`https://api-adresse.data.gouv.fr/search/?q=${searchQuery}&limit=6`)
           .then(res => res.json())
           .then(data => {
             suggestionsBox.innerHTML = "";
@@ -277,8 +270,11 @@
               suggestionsBox.style.display = "none";
             }
           })
-          .catch(() => { suggestionsBox.style.display = "none"; });
-      }, 250);
+          .catch((err) => {
+            console.error(err);
+            suggestionsBox.style.display = "none";
+          });
+      }, 200);
     }
   </script>
 </body>
