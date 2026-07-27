@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>Atlas SDIS 33 - Positionnement Carte</title>
+  <title>Atlas SDIS 33 - Localisateur</title>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/proj4js/2.9.0/proj4.js"></script>
   <style>
     * { box-sizing: border-box; }
@@ -20,25 +20,75 @@
     }
     header {
       background-color: #0f172a;
-      padding: 12px 16px;
+      padding: 10px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      border-bottom: 1px solid #334155;
+      z-index: 10;
+      position: relative;
+    }
+    .top-bar {
       display: flex;
       justify-content: space-between;
       align-items: center;
-      border-bottom: 1px solid #334155;
-      z-index: 10;
     }
-    h1 { font-size: 1rem; margin: 0; }
+    h1 { font-size: 0.95rem; margin: 0; }
     .btn-gps {
       background-color: #2563eb;
       color: white;
       border: none;
-      padding: 8px 14px;
+      padding: 8px 12px;
       border-radius: 6px;
       font-weight: bold;
       cursor: pointer;
+      font-size: 0.85rem;
     }
     .btn-gps:active { background-color: #1d4ed8; }
     
+    /* Barre de recherche et suggestions */
+    .search-box {
+      position: relative;
+      width: 100%;
+    }
+    input[type="text"] {
+      width: 100%;
+      padding: 8px 12px;
+      border-radius: 6px;
+      border: 1px solid #475569;
+      background-color: #1e293b;
+      color: white;
+      font-size: 0.9rem;
+    }
+    input[type="text"]:focus {
+      outline: none;
+      border-color: #3b82f6;
+    }
+    .suggestions {
+      position: absolute;
+      top: 100%;
+      left: 0;
+      right: 0;
+      background-color: #1e293b;
+      border: 1px solid #475569;
+      border-radius: 0 0 6px 6px;
+      max-height: 180px;
+      overflow-y: auto;
+      z-index: 20;
+      display: none;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.5);
+    }
+    .suggestion-item {
+      padding: 10px 12px;
+      border-bottom: 1px solid #334155;
+      font-size: 0.85rem;
+      cursor: pointer;
+      color: #e2e8f0;
+    }
+    .suggestion-item:hover {
+      background-color: #334155;
+    }
+
     /* Conteneur de la carte */
     #map-container {
       flex: 1;
@@ -59,7 +109,7 @@
       height: auto;
     }
 
-    /* Le point rouge GPS */
+    /* Le point rouge */
     #gps-marker {
       position: absolute;
       width: 18px;
@@ -69,10 +119,9 @@
       border-radius: 50%;
       transform: translate(-50%, -50%);
       box-shadow: 0 0 10px rgba(239, 68, 68, 0.8);
-      display: none; /* Masqué tant qu'aucune position n'est connue */
+      display: none;
       z-index: 5;
     }
-    /* Halo d'animation autour du point */
     #gps-marker::after {
       content: '';
       position: absolute;
@@ -86,11 +135,11 @@
       100% { transform: scale(2.2); opacity: 0; }
     }
 
-    /* Barre d'information en bas */
+    /* Pied de page */
     footer {
       background-color: #0f172a;
-      padding: 10px 16px;
-      font-size: 0.85rem;
+      padding: 8px 14px;
+      font-size: 0.8rem;
       border-top: 1px solid #334155;
       display: flex;
       justify-content: space-between;
@@ -102,8 +151,14 @@
 <body>
 
   <header>
-    <h1>Atlas SDIS 33</h1>
-    <button class="btn-gps" onclick="getGPSLocation()">Me géolocaliser</button>
+    <div class="top-bar">
+      <h1>Atlas SDIS 33</h1>
+      <button class="btn-gps" onclick="getGPSLocation()">Ma Position GPS</button>
+    </div>
+    <div class="search-box">
+      <input type="text" id="searchInput" placeholder="Rechercher une ville, adresse..." oninput="searchAddress()">
+      <div id="suggestions" class="suggestions"></div>
+    </div>
   </header>
 
   <div id="map-container">
@@ -114,44 +169,39 @@
   </div>
 
   <footer>
+    <div>Lieu: <span id="location-name" class="info-val">--</span></div>
     <div>Status: <span id="status" class="info-val">En attente</span></div>
-    <div>GPS: <span id="coords-display" class="info-val">--</span></div>
   </footer>
 
   <script>
-    // Définition de la projection Lambert 93
+    // Configuration Lambert 93
     proj4.defs("EPSG:2154", "+proj=lcc +lat_1=44 +lat_2=49 +lat_0=46.5 +lon_0=3 +x_0=700000 +y_0=6600000 +ellps=GRS80 +towgs84=0,0,0,0,0,0,0 +units=m +no_defs");
 
-    // =========================================================================
-    // ETALONNAGE DE LA CARTE (Ajuster si besoin selon les coins de l'image)
-    // Emplacement des bords de la carte départementale en mètres Lambert 93
-    // =========================================================================
-    const X_MIN = 345000; // Bord gauche de l'image (m)
-    const X_MAX = 485000; // Bord droit de l'image (m)
-    const Y_MIN = 6330000; // Bord bas de l'image (m)
-    const Y_MAX = 6470000; // Bord haut de l'image (m)
+    // Étalonnage de la carte (mètres Lambert 93)
+    const X_MIN = 345000;
+    const X_MAX = 485000;
+    const Y_MIN = 6330000;
+    const Y_MAX = 6470000;
 
-    function placeMarkerOnMap(x_lambert, y_lambert) {
-      const img = document.getElementById("atlas-img");
+    let searchTimeout = null;
+
+    function placeMarkerOnMap(x_lambert, y_lambert, locationLabel = "Point sélectionné") {
       const marker = document.getElementById("gps-marker");
+      document.getElementById("location-name").innerText = locationLabel;
 
-      // Calcul des pourcentages de position sur l'image (0% à 100%)
       const pctX = (x_lambert - X_MIN) / (X_MAX - X_MIN);
-      // L'axe Y des images va du haut vers le bas, contrairement aux coordonnées géographiques
       const pctY = 1 - ((y_lambert - Y_MIN) / (Y_MAX - Y_MIN));
 
       if (pctX < 0 || pctX > 1 || pctY < 0 || pctY > 1) {
-        document.getElementById("status").innerText = "Hors zone Atlas Gironde";
+        document.getElementById("status").innerText = "Hors zone Gironde";
         marker.style.display = "none";
         return;
       }
 
-      // Positionnement du point sur l'image
       marker.style.left = (pctX * 100) + "%";
       marker.style.top = (pctY * 100) + "%";
       marker.style.display = "block";
 
-      // Centrage automatique du défilement sur le point
       const container = document.getElementById("map-container");
       const wrapper = document.getElementById("map-wrapper");
       
@@ -163,12 +213,13 @@
         top: targetY,
         behavior: 'smooth'
       });
+
+      document.getElementById("status").innerText = "Localisé";
     }
 
+    // 1. Géolocalisation GPS
     function getGPSLocation() {
       const status = document.getElementById("status");
-      const coordsDisplay = document.getElementById("coords-display");
-
       if (!navigator.geolocation) {
         status.innerText = "GPS non pris en charge";
         return;
@@ -180,22 +231,54 @@
         (pos) => {
           const lat = pos.coords.latitude;
           const lon = pos.coords.longitude;
-
-          coordsDisplay.innerText = `${lat.toFixed(4)}°, ${lon.toFixed(4)}°`;
-
-          // Conversion GPS (WGS84) -> Lambert 93
           const lambert = proj4("EPSG:4326", "EPSG:2154", [lon, lat]);
-          const x = lambert[0];
-          const y = lambert[1];
-
-          placeMarkerOnMap(x, y);
-          status.innerText = "Positionné";
+          placeMarkerOnMap(lambert[0], lambert[1], "Ma Position GPS");
         },
-        (err) => {
-          status.innerText = "Erreur GPS: " + err.message;
-        },
+        (err) => { status.innerText = "Erreur GPS"; },
         { enableHighAccuracy: true, timeout: 10000 }
       );
+    }
+
+    // 2. Recherche de ville / adresse
+    function searchAddress() {
+      clearTimeout(searchTimeout);
+      const query = document.getElementById("searchInput").value.trim();
+      const suggestionsBox = document.getElementById("suggestions");
+
+      if (query.length < 2) {
+        suggestionsBox.style.display = "none";
+        return;
+      }
+
+      searchTimeout = setTimeout(() => {
+        // Filtrage prioritaire sur le département 33 (Gironde)
+        fetch(`https://api-adresse.data.gouv.fr/search/?q=${encodeURIComponent(query)}&citycode=33*&limit=5`)
+          .then(res => res.json())
+          .then(data => {
+            suggestionsBox.innerHTML = "";
+            if (data.features && data.features.length > 0) {
+              suggestionsBox.style.display = "block";
+              data.features.forEach(feature => {
+                const item = document.createElement("div");
+                item.className = "suggestion-item";
+                item.innerText = feature.properties.label;
+                item.onclick = () => {
+                  const [lon, lat] = feature.geometry.coordinates;
+                  const lambert = proj4("EPSG:4326", "EPSG:2154", [lon, lat]);
+                  
+                  placeMarkerOnMap(lambert[0], lambert[1], feature.properties.label);
+                  
+                  suggestionsBox.style.display = "none";
+                  document.getElementById("searchInput").value = feature.properties.label;
+                };
+                suggestionsBox.appendChild(item);
+              });
+            } else {
+              suggestionsBox.style.display = "none";
+            }
+          })
+          .catch(() => { suggestionsBox.style.display = "none"; });
+      }, 250);
     }
   </script>
 </body>
