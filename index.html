@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>Atlas SDIS 33 - Localisateur & Repérage</title>
+  <title>Atlas SDIS 33 - Emprises & Dalles</title>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/proj4js/2.9.0/proj4.js"></script>
   <style>
     * { box-sizing: border-box; }
@@ -88,7 +88,7 @@
       background-color: #334155;
     }
 
-    /* Carte */
+    /* Conteneur Carte */
     #map-container {
       flex: 1;
       position: relative;
@@ -101,7 +101,7 @@
     #map-wrapper {
       position: relative;
       display: inline-block;
-      cursor: crosshair; /* Curseur en forme de cible */
+      cursor: crosshair;
     }
     #atlas-img {
       display: block;
@@ -109,7 +109,7 @@
       height: auto;
     }
 
-    /* Marqueur rouge */
+    /* Point cible */
     #gps-marker {
       position: absolute;
       width: 18px;
@@ -121,7 +121,7 @@
       box-shadow: 0 0 10px rgba(239, 68, 68, 0.8);
       display: none;
       z-index: 5;
-      pointer-events: none; /* Permet de cliquer à travers le marqueur */
+      pointer-events: none;
     }
     #gps-marker::after {
       content: '';
@@ -136,34 +136,60 @@
       100% { transform: scale(2.2); opacity: 0; }
     }
 
-    /* Panneau de détails en bas */
+    /* Panneau d'affichage des cartographies concernées */
     footer {
       background-color: #0f172a;
-      padding: 10px 14px;
-      font-size: 0.8rem;
+      padding: 12px 14px;
+      font-size: 0.82rem;
       border-top: 1px solid #334155;
       display: flex;
       flex-direction: column;
-      gap: 4px;
+      gap: 6px;
       color: #94a3b8;
     }
-    .info-row {
-      display: flex;
-      justify-content: space-between;
+    .target-title {
+      color: #38bdf8;
+      font-weight: bold;
+      font-size: 0.9rem;
     }
-    .info-val { color: #f8fafc; font-weight: bold; }
-    .highlight { color: #38bdf8; font-weight: bold; }
+    .grid-around {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 4px;
+      margin-top: 4px;
+      text-align: center;
+    }
+    .grid-cell {
+      background: #1e293b;
+      border: 1px solid #334155;
+      border-radius: 4px;
+      padding: 6px 2px;
+      font-size: 0.75rem;
+    }
+    .grid-cell.center {
+      background: #0284c7;
+      color: white;
+      font-weight: bold;
+      border-color: #38bdf8;
+    }
+    .cell-label {
+      font-size: 0.65rem;
+      color: #94a3b8;
+      display: block;
+      margin-bottom: 2px;
+    }
+    .grid-cell.center .cell-label { color: #e0f2fe; }
   </style>
 </head>
 <body>
 
   <header>
     <div class="top-bar">
-      <h1>Atlas SDIS 33</h1>
+      <h1>Atlas SDIS 33 - Cartographies requises</h1>
       <button class="btn-gps" onclick="getGPSLocation()">Ma Position GPS</button>
     </div>
     <div class="search-box">
-      <input type="text" id="searchInput" placeholder="Rechercher commune ou adresse..." oninput="searchAddress()">
+      <input type="text" id="searchInput" placeholder="Rechercher une ville, adresse..." oninput="searchAddress()">
       <div id="suggestions" class="suggestions"></div>
     </div>
   </header>
@@ -176,49 +202,66 @@
   </div>
 
   <footer>
-    <div class="info-row">
-      <div>Origine: <span id="location-name" class="info-val">Touchez la carte</span></div>
-      <div>Ref. Maille: <span id="tile-ref" class="highlight">--</span></div>
-    </div>
-    <div class="info-row">
-      <div>Lambert 93: <span id="lambert-coords" class="info-val">--</span></div>
-      <div>GPS: <span id="gps-coords" class="info-val">--</span></div>
+    <div class="target-title">Secteur : <span id="location-name" style="color:white;">Touchez la carte ou cherchez un lieu</span></div>
+    
+    <!-- Grille des 9 dalles adjacentes (Secteur + Cartes environnantes) -->
+    <div class="grid-around">
+      <div class="grid-cell"><span class="cell-label">N-O</span><span id="tile-nw">--</span></div>
+      <div class="grid-cell"><span class="cell-label">NORD</span><span id="tile-n">--</span></div>
+      <div class="grid-cell"><span class="cell-label">N-E</span><span id="tile-ne">--</span></div>
+      
+      <div class="grid-cell"><span class="cell-label">OUEST</span><span id="tile-w">--</span></div>
+      <div class="grid-cell center"><span class="cell-label">CENTRE</span><span id="tile-c">--</span></div>
+      <div class="grid-cell"><span class="cell-label">EST</span><span id="tile-e">--</span></div>
+      
+      <div class="grid-cell"><span class="cell-label">S-O</span><span id="tile-sw">--</span></div>
+      <div class="grid-cell"><span class="cell-label">SUD</span><span id="tile-s">--</span></div>
+      <div class="grid-cell"><span class="cell-label">S-E</span><span id="tile-se">--</span></div>
     </div>
   </footer>
 
   <script>
     proj4.defs("EPSG:2154", "+proj=lcc +lat_1=44 +lat_2=49 +lat_0=46.5 +lon_0=3 +x_0=700000 +y_0=6600000 +ellps=GRS80 +towgs84=0,0,0,0,0,0,0 +units=m +no_defs");
 
-    // Bornes de la carte en Lambert 93 (À ajuster lors du calage)
+    // Bornes de l'image (mètres Lambert 93)
     const X_MIN = 345000;
     const X_MAX = 485000;
     const Y_MIN = 6330000;
     const Y_MAX = 6470000;
 
-    // Origine et pas du quadrillage Atlas (Ajuster selon le repère exact de la grille)
+    // Origine et pas de la grille Atlas (ex: dalles 2000m x 2000m)
     const GRID_X0 = 370000;
     const GRID_Y0 = 6430000;
     const GRID_PAS = 2000;
 
     let searchTimeout = null;
 
-    // Mise à jour de l'affichage et calcul des références
-    function updatePointInfo(x_lambert, y_lambert, locationLabel) {
+    // Fonction de formatage du numéro/nom de carte (ex: Col_Row ou système custom)
+    function formatTileName(col, row) {
+      if (isNaN(col) || isNaN(row)) return "--";
+      // Adapter la formule selon la numérotation exacte de votre Atlas
+      return `${col}/${row}`;
+    }
+
+    function updateTilesAround(x_lambert, y_lambert, locationLabel) {
       document.getElementById("location-name").innerText = locationLabel;
-      document.getElementById("lambert-coords").innerText = `X:${Math.round(x_lambert)} Y:${Math.round(y_lambert)}`;
 
-      // Conversion Lambert 93 -> GPS (WGS84)
-      const wgs84 = proj4("EPSG:2154", "EPSG:4326", [x_lambert, y_lambert]);
-      const lon = wgs84[0];
-      const lat = wgs84[1];
-      document.getElementById("gps-coords").innerText = `${lat.toFixed(4)}°, ${lon.toFixed(4)}°`;
-
-      // Calcul de la maille / dalle
+      // Calcul de la colonne/ligne centrale
       const col = Math.floor((x_lambert - GRID_X0) / GRID_PAS);
       const row = Math.floor((GRID_Y0 - y_lambert) / GRID_PAS);
-      document.getElementById("tile-ref").innerText = `Col ${col} / Ligne ${row}`;
 
-      // Placement visuel du marqueur
+      // Mise à jour de la grille des 9 cartographies adjacentes
+      document.getElementById("tile-c").innerText = formatTileName(col, row);
+      document.getElementById("tile-n").innerText = formatTileName(col, row - 1);
+      document.getElementById("tile-s").innerText = formatTileName(col, row + 1);
+      document.getElementById("tile-w").innerText = formatTileName(col - 1, row);
+      document.getElementById("tile-e").innerText = formatTileName(col + 1, row);
+      document.getElementById("tile-nw").innerText = formatTileName(col - 1, row - 1);
+      document.getElementById("tile-ne").innerText = formatTileName(col + 1, row - 1);
+      document.getElementById("tile-sw").innerText = formatTileName(col - 1, row + 1);
+      document.getElementById("tile-se").innerText = formatTileName(col + 1, row + 1);
+
+      // Marqueur sur l'image
       const marker = document.getElementById("gps-marker");
       const pctX = (x_lambert - X_MIN) / (X_MAX - X_MIN);
       const pctY = 1 - ((y_lambert - Y_MIN) / (Y_MAX - Y_MIN));
@@ -232,23 +275,19 @@
       }
     }
 
-    // Clic / Tap directement sur la carte
     function handleMapClick(event) {
       const img = document.getElementById("atlas-img");
       const rect = img.getBoundingClientRect();
 
-      // Position du clic relative à l'image (en %)
       const clickX = (event.clientX - rect.left) / rect.width;
       const clickY = (event.clientY - rect.top) / rect.height;
 
-      // Calcul des coordonnées Lambert 93 à partir des pourcentages
       const x_lambert = X_MIN + (clickX * (X_MAX - X_MIN));
       const y_lambert = Y_MAX - (clickY * (Y_MAX - Y_MIN));
 
-      updatePointInfo(x_lambert, y_lambert, "Point sélectionné");
+      updateTilesAround(x_lambert, y_lambert, "Point sélectionné");
     }
 
-    // Bouton Ma Position GPS
     function getGPSLocation() {
       if (!navigator.geolocation) return;
 
@@ -258,9 +297,8 @@
           const lon = pos.coords.longitude;
           const lambert = proj4("EPSG:4326", "EPSG:2154", [lon, lat]);
           
-          updatePointInfo(lambert[0], lambert[1], "Ma Position GPS");
+          updateTilesAround(lambert[0], lambert[1], "Ma Position GPS");
 
-          // Recentrage de la carte
           const pctX = (lambert[0] - X_MIN) / (X_MAX - X_MIN);
           const pctY = 1 - ((lambert[1] - Y_MIN) / (Y_MAX - Y_MIN));
           const container = document.getElementById("map-container");
@@ -277,7 +315,6 @@
       );
     }
 
-    // Recherche d'adresse
     function searchAddress() {
       clearTimeout(searchTimeout);
       const query = document.getElementById("searchInput").value.trim();
@@ -305,8 +342,19 @@
                   const [lon, lat] = feature.geometry.coordinates;
                   const lambert = proj4("EPSG:4326", "EPSG:2154", [lon, lat]);
                   
-                  updatePointInfo(lambert[0], lambert[1], feature.properties.label);
+                  updateTilesAround(lambert[0], lambert[1], feature.properties.label);
                   
+                  // Recentrage
+                  const pctX = (lambert[0] - X_MIN) / (X_MAX - X_MIN);
+                  const pctY = 1 - ((lambert[1] - Y_MIN) / (Y_MAX - Y_MIN));
+                  const container = document.getElementById("map-container");
+                  const wrapper = document.getElementById("map-wrapper");
+                  container.scrollTo({
+                    left: (pctX * wrapper.offsetWidth) - (container.offsetWidth / 2),
+                    top: (pctY * wrapper.offsetHeight) - (container.offsetHeight / 2),
+                    behavior: 'smooth'
+                  });
+
                   suggestionsBox.style.display = "none";
                   document.getElementById("searchInput").value = feature.properties.label;
                 };
